@@ -459,7 +459,15 @@ window.TFSharedViews = {
                 <div class="kpi-card"><div class="kpi-value">${overdueCount}</div><div class="kpi-label">${TFIcons.warning()} Overdue</div></div>
             </div>
             <div class="sub-list" style="gap:14px;">
-                ${filtered.length === 0 ? '<div class="card empty-state">No tasks in this view.</div>' : filtered.map(t => this.renderWorkerTaskCard(t)).join('')}
+                ${filtered.length === 0 ? `
+                    <div class="card empty-state">
+                        <div class="card-title" style="margin-bottom:6px;">No tasks assigned to you yet</div>
+                        <p style="margin-bottom:14px;color:var(--slate-500);">Tasks assigned to your account by Admin will appear here. Meanwhile, you can explore live batches in Order Tracking or check the team Calendar.</p>
+                        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+                            <button type="button" class="btn-primary" onclick="TFApp.navigate('order-tracking')">View Order Tracking</button>
+                            <button type="button" class="btn-soft" onclick="TFApp.navigate('dashboard')">View Dashboard</button>
+                        </div>
+                    </div>` : filtered.map(t => this.renderWorkerTaskCard(t)).join('')}
             </div>
         `;
 

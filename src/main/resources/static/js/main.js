@@ -21,10 +21,25 @@ window.TFApp = {
     },
 
     onAuthenticated(user) {
+        if (!user || !user.name) {
+            this.renderLogin();
+            return;
+        }
         this.user = user;
         this.activeRoute = user.admin ? 'dashboard' : 'my-tasks';
         this.searchQuery = '';
-        this.renderShell();
+        try {
+            this.renderShell();
+        } catch (err) {
+            const root = document.getElementById('tf-root');
+            if (root) {
+                root.innerHTML = `<div class="card empty-state" style="max-width:520px;margin:40px auto;">
+                    <div class="card-title" style="margin-bottom:8px;">Unable to open workspace</div>
+                    <p style="margin-bottom:14px;">${this.esc(err.message)}</p>
+                    <button type="button" class="btn-primary" onclick="TFApp.logout()">Back to Login</button>
+                </div>`;
+            }
+        }
     },
 
     navigate(route) {
