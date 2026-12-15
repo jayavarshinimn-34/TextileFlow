@@ -57,7 +57,7 @@ window.TFApp = {
         const isAdmin = this.user.admin;
         const titles = {
             dashboard: 'Dashboard', employees: 'Employees', 'order-tracking': 'Order Tracking',
-            orders: 'Orders', tasks: 'Tasks', materials: 'Materials', calendar: 'Calendar',
+            orders: 'Orders', ebilling: 'E-Billing', tasks: 'Tasks', materials: 'Materials', calendar: 'Calendar',
             statistics: 'Statistics', chats: 'Chats', notifications: 'Notifications',
             settings: 'Settings', 'my-tasks': 'My Tasks'
         };
@@ -130,6 +130,7 @@ window.TFApp = {
             ${this.opsOpen ? `
                 ${item('order-tracking', TFIcons.tracking(), 'Order Tracking', true)}
                 ${item('orders', TFIcons.orders(), 'Orders', true)}
+                ${item('ebilling', TFIcons.billing(), 'E-Billing', true)}
                 ${item('tasks', TFIcons.tasks(), 'Tasks', true)}
                 ${item('materials', TFIcons.materials(), 'Materials', true)}
                 ${item('calendar', TFIcons.calendar(), 'Calendar', true)}
@@ -156,6 +157,7 @@ window.TFApp = {
             ${item('dashboard', TFIcons.dashboard(), 'Dashboard')}
             ${item('my-tasks', TFIcons.tasks(), 'My Tasks')}
             ${item('order-tracking', TFIcons.tracking(), 'Order Tracking')}
+            ${this.user.role === 'RETAILER' ? item('ebilling', TFIcons.billing(), 'E-Billing') : ''}
             ${item('chats', TFIcons.chats(), 'Chats')}
             ${item('calendar', TFIcons.calendar(), 'Calendar')}
             ${item('notifications', TFIcons.bell(), 'Notifications')}
@@ -172,6 +174,7 @@ window.TFApp = {
                 case 'dashboard': await TFAdminViews.renderDashboard(canvas, q); break;
                 case 'employees': await TFAdminViews.renderEmployees(canvas, q); break;
                 case 'orders': await TFAdminViews.renderOrders(canvas, q); break;
+                case 'ebilling': await TFAdminViews.renderBilling(canvas, q); break;
                 case 'tasks': await TFAdminViews.renderTasks(canvas, q); break;
                 case 'materials': await TFAdminViews.renderMaterials(canvas, q); break;
                 case 'statistics': await TFAdminViews.renderStatistics(canvas); break;

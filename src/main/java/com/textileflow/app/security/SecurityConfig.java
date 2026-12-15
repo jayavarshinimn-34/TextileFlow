@@ -3,6 +3,7 @@ package com.textileflow.app.security;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -50,6 +51,8 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers("/api/employees/brief").authenticated()
                         .requestMatchers("/api/employees/**", "/api/statistics/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/billing/**").hasAnyRole("ADMIN", "RETAILER")
+                        .requestMatchers("/api/billing/**").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )

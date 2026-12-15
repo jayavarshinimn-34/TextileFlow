@@ -24,11 +24,16 @@ public class CustomUserDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         UserAccount user = userRepo.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
-        String role = user.getRole().isAdmin() ? "ROLE_ADMIN" : "ROLE_WORKER";
+        List<SimpleGrantedAuthority> authorities = user.getRole().isAdmin()
+                ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+                : List.of(
+                        new SimpleGrantedAuthority("ROLE_WORKER"),
+                        new SimpleGrantedAuthority("ROLE_" + user.getRole().name())
+                );
         return User.builder()
                 .username(user.getEmail())
                 .password(user.getPasswordHash())
-                .authorities(List.of(new SimpleGrantedAuthority(role)))
+                .authorities(authorities)
                 .build();
     }
 }

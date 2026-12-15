@@ -2,6 +2,7 @@ package com.textileflow.app;
 
 import com.textileflow.app.domain.ProductionTask;
 import com.textileflow.app.domain.UserAccount;
+import com.textileflow.app.repository.BillingInvoiceRepository;
 import com.textileflow.app.repository.ProductionTaskRepository;
 import com.textileflow.app.repository.UserAccountRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,9 @@ class TextileFlowIntegrationTests {
 
     @Autowired
     private UserAccountRepository userRepo;
+
+    @Autowired
+    private BillingInvoiceRepository invoiceRepo;
 
     private MockMvc mockMvc;
 
@@ -151,5 +155,64 @@ class TextileFlowIntegrationTests {
         mockMvc.perform(delete("/api/employees/" + temp.getId()).session(admin))
                 .andExpect(status().isOk());
         assertTrue(userRepo.findById(temp.getId()).isEmpty());
+    }
+
+    @Test
+    void eBillingAccessRolesAndInvoiceLifecycleWork() throws Exception {
+        MockHttpSession dyer = loginAs("meena@example.com", "password123");
+        mockMvc.perform(get("/api/billing").session(dyer))
+                .andExpect(status().isForbidden());
+
+        MockHttpSession retailer = loginAs("anand@example.com", "password123");
+        mockMvc.perform(get("/api/billing").session(retailer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoices", hasSize(greaterThanOrEqualTo(1))));
+        LocalDate today = LocalDate.now();
+        LocalDate due = LocalDate.now().plusDays(15);
+        mockMvc.perform(post("/api/billing").session(retailer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Unauthorized\",\"quantityMeters\":10,\"ratePerMeter\":100,\"gstPercent\":5,\"issueDate\":\"" + today + "\",\"dueDate\":\"" + due + "\"}"))
+                .andExpect(status().isForbidden());
+
+        MockHttpSession admin = loginAs("admin@example.com", "password123");
+        MvcResult orderRes = mockMvc.perform(post("/api/orders")
+                        .session(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Billed Saree Batch\",\"description\":\"50 m\",\"quantityMeters\":50,\"dueDate\":\"" + due + "\",\"createDefaultStages\":false}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        var om = java.util.regex.Pattern.compile("\"id\":(\\d+)").matcher(orderRes.getResponse().getContentAsString());
+        assertTrue(om.find());
+        String orderId = om.group(1);
+
+        MvcResult invRes = mockMvc.perform(post("/api/billing")
+                        .session(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":" + orderId + ",\"customerName\":\"Test Buyer\",\"customerContact\":\"99999 11111\",\"quantityMeters\":50,\"ratePerMeter\":200,\"gstPercent\":5,\"discountAmount\":0,\"issueDate\":\"" + today + "\",\"dueDate\":\"" + due + "\",\"status\":\"ISSUED\",\"paymentMethod\":\"UPI\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subtotalAmount").value(10000.0))
+                .andExpect(jsonPath("$.taxAmount").value(500.0))
+                .andExpect(jsonPath("$.totalAmount").value(10500.0))
+                .andReturn();
+
+        var im = java.util.regex.Pattern.compile("\"id\":(\\d+)").matcher(invRes.getResponse().getContentAsString());
+        assertTrue(im.find());
+        String invId = im.group(1);
+
+        mockMvc.perform(put("/api/billing/" + invId + "/status")
+                        .session(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"PAID\",\"paymentMethod\":\"Bank Transfer\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID"));
+
+        // Deleting linked order detaches invoice cleanly without FK failure
+        mockMvc.perform(delete("/api/orders/" + orderId).session(admin))
+                .andExpect(status().isOk());
+        assertTrue(invoiceRepo.findById(Long.valueOf(invId)).isPresent());
+
+        mockMvc.perform(delete("/api/billing/" + invId).session(admin))
+                .andExpect(status().isOk());
+        assertTrue(invoiceRepo.findById(Long.valueOf(invId)).isEmpty());
     }
 }

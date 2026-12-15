@@ -21,6 +21,7 @@ public class EmployeeController {
     private final StageOutputLogRepository outputLogRepo;
     private final ChatMessageRepository chatMessageRepo;
     private final AppNotificationRepository notificationRepo;
+    private final BillingInvoiceRepository invoiceRepo;
     private final PasswordEncoder passwordEncoder;
 
     public EmployeeController(
@@ -29,12 +30,14 @@ public class EmployeeController {
             StageOutputLogRepository outputLogRepo,
             ChatMessageRepository chatMessageRepo,
             AppNotificationRepository notificationRepo,
+            BillingInvoiceRepository invoiceRepo,
             PasswordEncoder passwordEncoder) {
         this.userRepo = userRepo;
         this.taskRepo = taskRepo;
         this.outputLogRepo = outputLogRepo;
         this.chatMessageRepo = chatMessageRepo;
         this.notificationRepo = notificationRepo;
+        this.invoiceRepo = invoiceRepo;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -95,6 +98,7 @@ public class EmployeeController {
         outputLogRepo.clearEmployee(id);
         chatMessageRepo.clearSender(id);
         notificationRepo.clearActor(id);
+        invoiceRepo.clearCustomerUser(id);
         userRepo.delete(u);
     }
 

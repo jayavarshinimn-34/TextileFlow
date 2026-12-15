@@ -8,6 +8,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,6 +24,7 @@ public class PortalSeeder implements CommandLineRunner {
     private final ChatThreadRepository chatThreadRepo;
     private final ChatMessageRepository chatMessageRepo;
     private final AppNotificationRepository notificationRepo;
+    private final BillingInvoiceRepository invoiceRepo;
     private final PasswordEncoder passwordEncoder;
 
     public PortalSeeder(
@@ -34,6 +36,7 @@ public class PortalSeeder implements CommandLineRunner {
             ChatThreadRepository chatThreadRepo,
             ChatMessageRepository chatMessageRepo,
             AppNotificationRepository notificationRepo,
+            BillingInvoiceRepository invoiceRepo,
             PasswordEncoder passwordEncoder) {
         this.userRepo = userRepo;
         this.orderRepo = orderRepo;
@@ -43,13 +46,22 @@ public class PortalSeeder implements CommandLineRunner {
         this.chatThreadRepo = chatThreadRepo;
         this.chatMessageRepo = chatMessageRepo;
         this.notificationRepo = notificationRepo;
+        this.invoiceRepo = invoiceRepo;
         this.passwordEncoder = passwordEncoder;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
-        if (userRepo.count() > 0) return;
+        if (userRepo.count() == 0) {
+            seedCorePortalData();
+        }
+        if (invoiceRepo.count() == 0) {
+            seedDemoInvoices();
+        }
+    }
+
+    private void seedCorePortalData() {
 
         String hash = passwordEncoder.encode("password123");
 
@@ -110,6 +122,64 @@ public class PortalSeeder implements CommandLineRunner {
         saveNotification(NotificationType.SHORTAGE, "Reactive dye is running low at Dyeing", "Materials", meena, LocalDateTime.now().minusHours(1));
         saveNotification(NotificationType.TASK_DONE, "Lakshmi finished Kurta fabric lot", "Kurta fabric lot", lakshmi, LocalDateTime.now().minusDays(1));
         saveNotification(NotificationType.UPDATE, "Meena reported 40 m dyed", "Cotton saree batch", meena, LocalDateTime.now().minusMinutes(1));
+    }
+
+    private void seedDemoInvoices() {
+        List<ProductionOrder> orders = orderRepo.findAllByOrderByDueDateAsc();
+        if (orders.isEmpty()) return;
+
+        UserAccount retailer = userRepo.findByRoleOrderByNameAsc(UserRole.RETAILER).stream().findFirst().orElse(null);
+        LocalDate today = LocalDate.now();
+        int year = today.getYear();
+
+        ProductionOrder kurta = orders.stream().filter(o -> o.getName().toLowerCase().contains("kurta")).findFirst().orElse(orders.get(0));
+        ProductionOrder cotton = orders.stream().filter(o -> o.getName().toLowerCase().contains("cotton")).findFirst().orElse(orders.get(0));
+        ProductionOrder silk = orders.stream().filter(o -> o.getName().toLowerCase().contains("silk")).findFirst().orElse(orders.get(0));
+
+        saveInvoice("INV-" + year + "-001", kurta, retailer,
+                "Anand Handloom Emporium", "98XXX 66666",
+                200, "240.00", "5.00", "1000.00",
+                today.minusDays(12), today.minusDays(2), today.minusDays(3),
+                "Bank Transfer", "Settled in full on delivery", InvoiceStatus.PAID);
+
+        saveInvoice("INV-" + year + "-002", cotton, retailer,
+                "Anand Handloom Emporium", "98XXX 66666",
+                100, "320.00", "5.00", "0.00",
+                today.minusDays(1), today.plusDays(14), null,
+                "UPI", "50% advance expected after dyeing", InvoiceStatus.ISSUED);
+
+        saveInvoice("INV-" + year + "-003", silk, null,
+                "Kaveri Silk House", "98XXX 77889",
+                60, "650.00", "12.00", "500.00",
+                today.minusDays(18), today.minusDays(4), null,
+                "Cheque", "Follow up pending with buyer", InvoiceStatus.ISSUED);
+    }
+
+    private void saveInvoice(
+            String number, ProductionOrder order, UserAccount customerUser,
+            String customerName, String contact, int qty, String rate, String gst, String discount,
+            LocalDate issueDate, LocalDate dueDate, LocalDate paidDate,
+            String method, String notes, InvoiceStatus status) {
+        if (invoiceRepo.existsByInvoiceNumberIgnoreCase(number)) return;
+        BillingInvoice inv = new BillingInvoice();
+        inv.setInvoiceNumber(number);
+        inv.setOrder(order);
+        inv.setOrderNameSnapshot(order != null ? order.getName() : "Textile batch");
+        inv.setCustomerUser(customerUser);
+        inv.setCustomerName(customerName);
+        inv.setCustomerContact(contact);
+        inv.setQuantityMeters(qty);
+        inv.setRatePerMeter(new BigDecimal(rate));
+        inv.setGstPercent(new BigDecimal(gst));
+        inv.setDiscountAmount(new BigDecimal(discount));
+        inv.setIssueDate(issueDate);
+        inv.setDueDate(dueDate);
+        inv.setPaidDate(paidDate);
+        inv.setPaymentMethod(method);
+        inv.setNotes(notes);
+        inv.setStatus(status);
+        inv.recalculateTotals();
+        invoiceRepo.save(inv);
     }
 
     private UserAccount saveUser(String name, String email, String phone, UserRole role, EmployeeStatus status, String hash) {

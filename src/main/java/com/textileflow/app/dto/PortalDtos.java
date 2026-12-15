@@ -1,10 +1,12 @@
 package com.textileflow.app.dto;
 
 import com.textileflow.app.domain.enums.*;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -241,5 +243,68 @@ public class PortalDtos {
             int totalOutputMeters,
             List<StageTargetProgress> outputAgainstTarget,
             List<PersonWorkload> workloadPerPerson
+    ) {}
+
+    public record InvoiceDto(
+            Long id,
+            String invoiceNumber,
+            Long orderId,
+            String orderName,
+            Long customerUserId,
+            String customerName,
+            String customerContact,
+            int quantityMeters,
+            BigDecimal ratePerMeter,
+            BigDecimal gstPercent,
+            BigDecimal discountAmount,
+            BigDecimal subtotalAmount,
+            BigDecimal taxAmount,
+            BigDecimal totalAmount,
+            LocalDate issueDate,
+            LocalDate dueDate,
+            LocalDate paidDate,
+            String paymentMethod,
+            String notes,
+            InvoiceStatus status,
+            String statusLabel,
+            boolean overdue
+    ) {}
+
+    public record InvoiceRequest(
+            Long orderId,
+            String orderName,
+            Long customerUserId,
+            @NotBlank String customerName,
+            String customerContact,
+            @Min(1) int quantityMeters,
+            @NotNull @DecimalMin("0.01") BigDecimal ratePerMeter,
+            @NotNull @DecimalMin("0.00") BigDecimal gstPercent,
+            BigDecimal discountAmount,
+            @NotNull LocalDate issueDate,
+            @NotNull LocalDate dueDate,
+            InvoiceStatus status,
+            String paymentMethod,
+            String notes
+    ) {}
+
+    public record InvoiceStatusUpdateRequest(
+            @NotNull InvoiceStatus status,
+            String paymentMethod,
+            LocalDate paidDate
+    ) {}
+
+    public record BillingSummaryDto(
+            int totalInvoices,
+            int paidCount,
+            int pendingCount,
+            int overdueCount,
+            BigDecimal totalBilled,
+            BigDecimal totalCollected,
+            BigDecimal totalPending
+    ) {}
+
+    public record BillingListResponse(
+            BillingSummaryDto summary,
+            List<InvoiceDto> invoices
     ) {}
 }

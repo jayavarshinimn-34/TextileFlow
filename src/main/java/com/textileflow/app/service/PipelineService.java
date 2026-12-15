@@ -22,18 +22,21 @@ public class PipelineService {
     private final UserAccountRepository userRepo;
     private final AppNotificationRepository notificationRepo;
     private final StageOutputLogRepository outputLogRepo;
+    private final BillingInvoiceRepository invoiceRepo;
 
     public PipelineService(
             ProductionOrderRepository orderRepo,
             ProductionTaskRepository taskRepo,
             UserAccountRepository userRepo,
             AppNotificationRepository notificationRepo,
-            StageOutputLogRepository outputLogRepo) {
+            StageOutputLogRepository outputLogRepo,
+            BillingInvoiceRepository invoiceRepo) {
         this.orderRepo = orderRepo;
         this.taskRepo = taskRepo;
         this.userRepo = userRepo;
         this.notificationRepo = notificationRepo;
         this.outputLogRepo = outputLogRepo;
+        this.invoiceRepo = invoiceRepo;
     }
 
     @Transactional(readOnly = true)
@@ -145,6 +148,7 @@ public class PipelineService {
         for (ProductionTask t : tasks) {
             if (t.getAssignee() != null) affectedUserIds.add(t.getAssignee().getId());
         }
+        invoiceRepo.clearOrder(id);
         taskRepo.deleteAll(tasks);
         taskRepo.flush();
         orderRepo.delete(order);

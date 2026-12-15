@@ -2,6 +2,7 @@ window.TFAdminViews = {
     dashState: { period: 'MONTHLY', customDate: '', employeeId: '' },
     empFilter: 'ALL',
     orderFilter: 'ALL',
+    billingFilter: 'ALL',
     taskFilter: 'ALL',
     matFilter: 'ALL',
     statsRange: 'MONTHLY',
@@ -899,10 +900,425 @@ window.TFAdminViews = {
 
     statusBadge(status, label) {
         const cls = {
-            ON_TRACK: 'badge-ok', ACTIVE: 'badge-ok', DONE: 'badge-ok',
-            COMPLETED: 'badge-neutral', IDLE: 'badge-neutral', NOT_STARTED: 'badge-neutral',
-            IN_PROGRESS: 'badge-warn', DELAYED: 'badge-danger'
+            ON_TRACK: 'badge-ok', ACTIVE: 'badge-ok', DONE: 'badge-ok', PAID: 'badge-ok',
+            COMPLETED: 'badge-neutral', IDLE: 'badge-neutral', NOT_STARTED: 'badge-neutral', DRAFT: 'badge-neutral',
+            IN_PROGRESS: 'badge-warn', ISSUED: 'badge-warn',
+            DELAYED: 'badge-danger', OVERDUE: 'badge-danger'
         }[status] || 'badge-neutral';
         return `<span class="badge-pill ${cls}">${TFApp.esc(label || status)}</span>`;
+    },
+
+    formatMoney(amount) {
+        const num = Number(amount || 0);
+        return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    },
+
+    async renderBilling(container, searchQuery = '') {
+        const isAdmin = TFApp.user.admin;
+        const url = this.billingFilter === 'ALL' ? '/api/billing' : `/api/billing?status=${this.billingFilter}`;
+        const [billingRes, orders, employees] = await Promise.all([
+            TFApi.get(url),
+            isAdmin ? TFApi.get('/api/orders') : Promise.resolve([]),
+            isAdmin ? TFApi.get('/api/employees/brief') : Promise.resolve([])
+        ]);
+
+        const summary = billingRes.summary;
+        const invoices = billingRes.invoices || [];
+        const q = searchQuery.toLowerCase();
+        const rows = invoices.filter(inv =>
+            !q
+            || inv.invoiceNumber.toLowerCase().includes(q)
+            || inv.customerName.toLowerCase().includes(q)
+            || (inv.orderName && inv.orderName.toLowerCase().includes(q))
+        );
+
+        const tabs = [
+            { key: 'ALL', label: 'All' },
+            { key: 'ISSUED', label: 'Issued' },
+            { key: 'PAID', label: 'Paid' },
+            { key: 'OVERDUE', label: 'Overdue' },
+            { key: 'DRAFT', label: 'Draft' }
+        ];
+
+        container.innerHTML = `
+            <div class="filter-toolbar">
+                <div class="pill-bar">
+                    ${tabs.map(t => `<button type="button" class="pill-tab ${this.billingFilter === t.key ? 'active' : ''}" data-bill-filter="${t.key}">${t.label}</button>`).join('')}
+                </div>
+                ${isAdmin ? `<button type="button" id="tf-new-invoice-btn" class="btn-pill-cta">+ New invoice</button>` : ''}
+            </div>
+
+            <div class="kpi-grid-4">
+                <div class="kpi-card">
+                    <div class="kpi-value">${this.formatMoney(summary.totalBilled)}</div>
+                    <div class="kpi-label">${TFIcons.billing()} Total billed (${summary.totalInvoices})</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-value">${this.formatMoney(summary.totalCollected)}</div>
+                    <div class="kpi-label">${TFIcons.checkCircle()} Collected (${summary.paidCount} paid)</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-value">${this.formatMoney(summary.totalPending)}</div>
+                    <div class="kpi-label">${TFIcons.calendar()} Pending (${summary.pendingCount})</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-value">${summary.overdueCount}</div>
+                    <div class="kpi-label">${TFIcons.warning()} Overdue bills</div>
+                </div>
+            </div>
+
+            <div class="table-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Invoice #</th>
+                            <th>Customer</th>
+                            <th>Order batch</th>
+                            <th>Qty &amp; Rate</th>
+                            <th>Total (incl. GST)</th>
+                            <th>Due date</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.length === 0 ? '<tr><td colspan="8" class="empty-state">No invoices found</td></tr>' : rows.map(inv => `
+                        <tr>
+                            <td class="cell-strong">${TFApp.esc(inv.invoiceNumber)}</td>
+                            <td>
+                                <div class="cell-strong">${TFApp.esc(inv.customerName)}</div>
+                                ${inv.customerContact ? `<div class="list-item-sub">${TFApp.esc(inv.customerContact)}</div>` : ''}
+                            </td>
+                            <td>${TFApp.esc(inv.orderName)}</td>
+                            <td>
+                                <div>${inv.quantityMeters} m × ${this.formatMoney(inv.ratePerMeter)}</div>
+                                <div class="list-item-sub">GST ${Number(inv.gstPercent)}%</div>
+                            </td>
+                            <td class="cell-strong">${this.formatMoney(inv.totalAmount)}</td>
+                            <td>${TFApp.formatShortDate(inv.dueDate)}</td>
+                            <td>${this.statusBadge(inv.status, inv.statusLabel)}</td>
+                            <td>
+                                <div class="action-links">
+                                    <button type="button" class="action-link" data-view-inv="${inv.id}">View</button>
+                                    ${isAdmin && inv.status !== 'PAID' ? `<span>·</span><button type="button" class="action-link" data-pay-inv="${inv.id}">Mark paid</button>` : ''}
+                                    ${isAdmin ? `<span>·</span><button type="button" class="action-link" data-edit-inv="${inv.id}">Edit</button><span>·</span><button type="button" class="action-link danger" data-del-inv="${inv.id}">Delete</button>` : ''}
+                                </div>
+                            </td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+
+        container.querySelectorAll('[data-bill-filter]').forEach(btn => {
+            btn.onclick = () => { this.billingFilter = btn.dataset.billFilter; this.renderBilling(container, searchQuery); };
+        });
+
+        const newBtn = document.getElementById('tf-new-invoice-btn');
+        if (newBtn) {
+            newBtn.onclick = () => this.openInvoiceModal(null, orders, employees, () => this.renderBilling(container, searchQuery));
+        }
+
+        container.querySelectorAll('[data-view-inv]').forEach(btn => {
+            btn.onclick = () => {
+                const inv = invoices.find(x => String(x.id) === btn.dataset.viewInv);
+                if (inv) this.openInvoicePreviewModal(inv);
+            };
+        });
+
+        container.querySelectorAll('[data-pay-inv]').forEach(btn => {
+            btn.onclick = () => {
+                const inv = invoices.find(x => String(x.id) === btn.dataset.payInv);
+                if (inv) this.openMarkPaidModal(inv, () => this.renderBilling(container, searchQuery));
+            };
+        });
+
+        container.querySelectorAll('[data-edit-inv]').forEach(btn => {
+            btn.onclick = () => {
+                const inv = invoices.find(x => String(x.id) === btn.dataset.editInv);
+                if (inv) this.openInvoiceModal(inv, orders, employees, () => this.renderBilling(container, searchQuery));
+            };
+        });
+
+        container.querySelectorAll('[data-del-inv]').forEach(btn => {
+            btn.onclick = async () => {
+                if (!confirm('Delete this invoice?')) return;
+                try {
+                    await TFApi.del(`/api/billing/${btn.dataset.delInv}`);
+                    TFApp.toast('Invoice deleted');
+                    this.renderBilling(container, searchQuery);
+                } catch (err) {
+                    TFApp.toast(err.message, true);
+                }
+            };
+        });
+    },
+
+    openInvoiceModal(inv, orders, employees, onSaved) {
+        const isEdit = !!inv;
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const defaultDueIso = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+        const retailers = (employees || []).filter(e => e.role === 'RETAILER');
+
+        TFApp.openModal(isEdit ? `Edit ${inv.invoiceNumber}` : 'New E-Bill / Invoice', `
+            <form id="tf-inv-form">
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Linked order (optional)</label>
+                        <select id="bf-order" class="form-select">
+                            <option value="">— Custom / Direct batch —</option>
+                            ${(orders || []).map(o => `<option value="${o.id}" data-qty="${o.quantityMeters}" data-name="${TFApp.esc(o.name)}" ${isEdit && String(inv.orderId) === String(o.id) ? 'selected' : ''}>${TFApp.esc(o.name)} (${o.quantityMeters} m)</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Retailer account (optional)</label>
+                        <select id="bf-retailer" class="form-select">
+                            <option value="">— External customer —</option>
+                            ${retailers.map(r => `<option value="${r.id}" data-name="${TFApp.esc(r.name)}" data-phone="${TFApp.esc(r.phone || '')}" ${isEdit && String(inv.customerUserId) === String(r.id) ? 'selected' : ''}>${TFApp.esc(r.name)} (${TFApp.esc(r.email)})</option>`).join('')}
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Order / item description</label>
+                    <input id="bf-order-name" class="form-input" value="${isEdit ? TFApp.esc(inv.orderName) : ''}" placeholder="e.g. Cotton saree batch" required>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Customer / Retailer name</label>
+                        <input id="bf-cust-name" class="form-input" value="${isEdit ? TFApp.esc(inv.customerName) : ''}" placeholder="e.g. Anand Textiles" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Contact (phone / email)</label>
+                        <input id="bf-cust-contact" class="form-input" value="${isEdit ? TFApp.esc(inv.customerContact || '') : ''}" placeholder="98XXX 66666">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Quantity (m)</label>
+                        <input id="bf-qty" type="number" min="1" class="form-input" value="${isEdit ? inv.quantityMeters : 100}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Rate per meter (₹)</label>
+                        <input id="bf-rate" type="number" min="0.01" step="0.01" class="form-input" value="${isEdit ? inv.ratePerMeter : 250}" required>
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label">GST (%)</label>
+                        <input id="bf-gst" type="number" min="0" step="0.01" class="form-input" value="${isEdit ? inv.gstPercent : 5}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Discount (₹)</label>
+                        <input id="bf-discount" type="number" min="0" step="0.01" class="form-input" value="${isEdit ? inv.discountAmount : 0}">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Issue date</label>
+                        <input id="bf-issue" type="date" class="form-input" value="${isEdit ? inv.issueDate : todayIso}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Due date</label>
+                        <input id="bf-due" type="date" class="form-input" value="${isEdit ? inv.dueDate : defaultDueIso}" required>
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Status</label>
+                        <select id="bf-status" class="form-select">
+                            ${['ISSUED', 'PAID', 'DRAFT', 'OVERDUE'].map(s =>
+                                `<option value="${s}" ${isEdit && inv.status === s ? 'selected' : (!isEdit && s === 'ISSUED' ? 'selected' : '')}>${s.charAt(0) + s.slice(1).toLowerCase()}</option>`
+                            ).join('')}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Payment method</label>
+                        <input id="bf-method" class="form-input" value="${isEdit ? TFApp.esc(inv.paymentMethod || '') : 'Bank Transfer'}" placeholder="UPI / Bank Transfer / Cash">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Notes</label>
+                    <input id="bf-notes" class="form-input" value="${isEdit ? TFApp.esc(inv.notes || '') : ''}" placeholder="Optional billing notes">
+                </div>
+                <div id="bf-live-total" class="invoice-live-bar"></div>
+                <div class="modal-actions">
+                    <button type="button" class="btn-soft" onclick="TFApp.closeModal()">Cancel</button>
+                    <button type="submit" class="btn-primary">${isEdit ? 'Save invoice' : 'Generate invoice'}</button>
+                </div>
+            </form>
+        `);
+
+        const orderEl = document.getElementById('bf-order');
+        const retailerEl = document.getElementById('bf-retailer');
+        const orderNameEl = document.getElementById('bf-order-name');
+        const custNameEl = document.getElementById('bf-cust-name');
+        const custContactEl = document.getElementById('bf-cust-contact');
+        const qtyEl = document.getElementById('bf-qty');
+        const rateEl = document.getElementById('bf-rate');
+        const gstEl = document.getElementById('bf-gst');
+        const discEl = document.getElementById('bf-discount');
+        const liveEl = document.getElementById('bf-live-total');
+
+        const recalc = () => {
+            const qty = Math.max(0, Number(qtyEl.value || 0));
+            const rate = Math.max(0, Number(rateEl.value || 0));
+            const gst = Math.max(0, Number(gstEl.value || 0));
+            const disc = Math.max(0, Number(discEl.value || 0));
+            const sub = qty * rate;
+            const taxable = Math.max(0, sub - Math.min(sub, disc));
+            const tax = taxable * (gst / 100);
+            const total = taxable + tax;
+            liveEl.innerHTML = `<span>Subtotal: <strong>${this.formatMoney(sub)}</strong> · GST: <strong>${this.formatMoney(tax)}</strong></span><span>Total: <strong>${this.formatMoney(total)}</strong></span>`;
+        };
+
+        orderEl.onchange = () => {
+            const opt = orderEl.options[orderEl.selectedIndex];
+            if (opt && opt.value) {
+                orderNameEl.value = opt.dataset.name || '';
+                qtyEl.value = opt.dataset.qty || 100;
+                recalc();
+            }
+        };
+        retailerEl.onchange = () => {
+            const opt = retailerEl.options[retailerEl.selectedIndex];
+            if (opt && opt.value) {
+                custNameEl.value = opt.dataset.name || '';
+                if (!custContactEl.value) custContactEl.value = opt.dataset.phone || '';
+            }
+        };
+        [qtyEl, rateEl, gstEl, discEl].forEach(el => { el.oninput = recalc; });
+        recalc();
+
+        document.getElementById('tf-inv-form').onsubmit = async (e) => {
+            e.preventDefault();
+            const payload = {
+                orderId: orderEl.value ? Number(orderEl.value) : null,
+                orderName: orderNameEl.value.trim(),
+                customerUserId: retailerEl.value ? Number(retailerEl.value) : null,
+                customerName: custNameEl.value.trim(),
+                customerContact: custContactEl.value.trim(),
+                quantityMeters: Number(qtyEl.value),
+                ratePerMeter: Number(rateEl.value),
+                gstPercent: Number(gstEl.value),
+                discountAmount: Number(discEl.value || 0),
+                issueDate: document.getElementById('bf-issue').value,
+                dueDate: document.getElementById('bf-due').value,
+                status: document.getElementById('bf-status').value,
+                paymentMethod: document.getElementById('bf-method').value.trim(),
+                notes: document.getElementById('bf-notes').value.trim()
+            };
+            try {
+                if (isEdit) {
+                    await TFApi.put(`/api/billing/${inv.id}`, payload);
+                    TFApp.toast('Invoice updated');
+                } else {
+                    await TFApi.post('/api/billing', payload);
+                    TFApp.toast('Invoice generated');
+                }
+                TFApp.closeModal();
+                TFApp.refreshUnreadBadge();
+                onSaved();
+            } catch (err) {
+                TFApp.toast(err.message, true);
+            }
+        };
+    },
+
+    openMarkPaidModal(inv, onSaved) {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        TFApp.openModal(`Record payment — ${inv.invoiceNumber}`, `
+            <form id="tf-pay-form">
+                <div class="info-banner" style="margin-bottom:14px;">
+                    Amount due from <strong>${TFApp.esc(inv.customerName)}</strong>: <strong>${this.formatMoney(inv.totalAmount)}</strong>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Payment method</label>
+                    <select id="pf-method" class="form-select">
+                        ${['UPI', 'Bank Transfer', 'Cheque', 'Cash'].map(m =>
+                            `<option value="${m}" ${inv.paymentMethod === m ? 'selected' : ''}>${m}</option>`
+                        ).join('')}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Paid date</label>
+                    <input id="pf-date" type="date" class="form-input" value="${todayIso}" required>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn-soft" onclick="TFApp.closeModal()">Cancel</button>
+                    <button type="submit" class="btn-primary">Confirm payment</button>
+                </div>
+            </form>
+        `);
+        document.getElementById('tf-pay-form').onsubmit = async (e) => {
+            e.preventDefault();
+            try {
+                await TFApi.put(`/api/billing/${inv.id}/status`, {
+                    status: 'PAID',
+                    paymentMethod: document.getElementById('pf-method').value,
+                    paidDate: document.getElementById('pf-date').value
+                });
+                TFApp.closeModal();
+                TFApp.toast('Invoice marked as Paid');
+                TFApp.refreshUnreadBadge();
+                onSaved();
+            } catch (err) {
+                TFApp.toast(err.message, true);
+            }
+        };
+    },
+
+    openInvoicePreviewModal(inv) {
+        TFApp.openModal(`E-Bill ${inv.invoiceNumber}`, `
+            <div class="invoice-preview" id="tf-printable-invoice">
+                <div class="invoice-preview-head">
+                    <div>
+                        <div class="brand-name" style="font-size:18px;">TextileFlow</div>
+                        <div class="list-item-sub">Handloom &amp; Textile Operations</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div class="cell-strong">${TFApp.esc(inv.invoiceNumber)}</div>
+                        ${this.statusBadge(inv.status, inv.statusLabel)}
+                    </div>
+                </div>
+
+                <div class="invoice-meta-grid">
+                    <div>
+                        <div class="list-item-sub">Billed to</div>
+                        <div class="cell-strong">${TFApp.esc(inv.customerName)}</div>
+                        ${inv.customerContact ? `<div class="list-item-sub">${TFApp.esc(inv.customerContact)}</div>` : ''}
+                    </div>
+                    <div style="text-align:right;">
+                        <div class="list-item-sub">Issue: ${TFApp.formatShortDate(inv.issueDate)}</div>
+                        <div class="list-item-sub">Due: ${TFApp.formatShortDate(inv.dueDate)}</div>
+                        ${inv.paidDate ? `<div class="list-item-sub">Paid: ${TFApp.formatShortDate(inv.paidDate)} (${TFApp.esc(inv.paymentMethod || 'Settled')})</div>` : ''}
+                    </div>
+                </div>
+
+                <div class="invoice-line-box">
+                    <div class="invoice-line-row head">
+                        <span>Item / Batch</span><span>Qty</span><span>Rate</span><span>Amount</span>
+                    </div>
+                    <div class="invoice-line-row">
+                        <span>${TFApp.esc(inv.orderName)}</span>
+                        <span>${inv.quantityMeters} m</span>
+                        <span>${this.formatMoney(inv.ratePerMeter)}</span>
+                        <span>${this.formatMoney(inv.subtotalAmount)}</span>
+                    </div>
+                </div>
+
+                <div class="invoice-totals-box">
+                    <div><span>Subtotal</span><span>${this.formatMoney(inv.subtotalAmount)}</span></div>
+                    ${Number(inv.discountAmount) > 0 ? `<div><span>Discount</span><span>-${this.formatMoney(inv.discountAmount)}</span></div>` : ''}
+                    <div><span>GST (${Number(inv.gstPercent)}%)</span><span>${this.formatMoney(inv.taxAmount)}</span></div>
+                    <div class="grand"><span>Total</span><span>${this.formatMoney(inv.totalAmount)}</span></div>
+                </div>
+
+                ${inv.notes ? `<div class="info-banner" style="margin-top:12px;">${TFApp.esc(inv.notes)}</div>` : ''}
+            </div>
+            <div class="modal-actions no-print">
+                <button type="button" class="btn-soft" onclick="TFApp.closeModal()">Close</button>
+                <button type="button" class="btn-primary" onclick="window.print()">Print / Save PDF</button>
+            </div>
+        `);
     }
 };
